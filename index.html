@@ -194,19 +194,139 @@
     };
 
     let audioCtx = null;
-    function beep(freq = 520, dur = 0.08) {
-      if (!state.sound) return;
+    let noiseBuffer = null;
+
+    function ensureAudio() {
+      if (!state.sound) return null;
       try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.frequency.value = freq;
-        gain.gain.value = 0.06;
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + dur);
-      } catch (_) {}
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        if (!noiseBuffer) {
+          const length = audioCtx.sampleRate * 1.5;
+          noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
+        return audioCtx;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function playBubble(startFreq, endFreq, delay, dur, gainPeak = 0.08) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + dur * 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    }
+
+    function playSelect() {
+      playBubble(260, 420, 0, 0.07, 0.06);
+    }
+
+    function playPour(count = 1) {
+      const ctx = ensureAudio();
+      if (!ctx || !noiseBuffer) return;
+      const dur = 0.22 + count * 0.08;
+      const now = ctx.currentTime;
+
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 2.4;
+      filter.frequency.setValueAtTime(480, now);
+      filter.frequency.exponentialRampToValueAtTime(1450, now + dur * 0.75);
+      filter.frequency.exponentialRampToValueAtTime(750, now + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.05);
+      gain.gain.setValueAtTime(0.12, now + dur * 0.7);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + dur + 0.03);
+
+      // Несколько «бульков» поверх струи
+      const bubbles = Math.min(5, count + 2);
+      for (let i = 0; i < bubbles; i++) {
+        const t = 0.04 + i * 0.065 + Math.random() * 0.03;
+        const base = 360 + Math.random() * 340;
+        playBubble(base, base * 1.65, t, 0.075, 0.055);
+      }
+    }
+
+    function playSolved() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        playBubble(n * 0.94, n, idx * 0.065, 0.24, 0.07);
+      });
+    }
+
+    function playIceMelt() {
+      const ctx = ensureAudio();
+      if (!ctx || !noiseBuffer) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2400;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      src.connect(hp);
+      hp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.16);
+      playBubble(920, 540, 0.09, 0.12, 0.05);
+    }
+
+    function playUndo() {
+      playBubble(500, 270, 0, 0.11, 0.055);
+    }
+
+    function playBomb() {
+      const ctx = ensureAudio();
+      if (!ctx || !noiseBuffer) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, now);
+      lp.frequency.exponentialRampToValueAtTime(120, now + 0.35);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.4);
     }
 
     async function initVK() {
@@ -292,6 +412,7 @@
         for (let i = f.length - 1; i >= 0; i--) {
           if (f[i].frozen) {
             f[i].frozen = false;
+            playIceMelt();
             return;
           }
         }
@@ -316,6 +437,7 @@
       const src = state.flasks[from];
       const dst = state.flasks[to];
       const movingColor = src[src.length - 1].color;
+      let moved = 0;
       while (
         src.length &&
         dst.length < CAPACITY &&
@@ -324,14 +446,14 @@
         src[src.length - 1].color === movingColor
       ) {
         dst.push(src.pop());
+        moved++;
       }
       state.moves++;
       revealTops();
+      playPour(moved);
       if (isSolvedFlask(dst)) {
-        beep(780, 0.16);
+        setTimeout(playSolved, 180);
         meltOneIce();
-      } else {
-        beep(520, 0.07);
       }
       render();
       checkWin();
@@ -368,7 +490,10 @@
         });
         el.onclick = () => {
           if (state.selected === null) {
-            if (flask.length) state.selected = idx;
+            if (flask.length) {
+              state.selected = idx;
+              playSelect();
+            }
           } else if (state.selected === idx) {
             state.selected = null;
           } else {
@@ -385,12 +510,17 @@
       if (!state.history.length) return;
       state.flasks = JSON.parse(state.history.pop());
       state.selected = null;
+      playUndo();
       render();
     };
-    document.getElementById('restartBtn').onclick = () => buildLevel(state.level);
+    document.getElementById('restartBtn').onclick = () => {
+      playUndo();
+      buildLevel(state.level);
+    };
     document.getElementById('soundBtn').onclick = (e) => {
       state.sound = !state.sound;
       e.target.textContent = `Звук: ${state.sound ? 'ВКЛ' : 'ВЫКЛ'}`;
+      if (state.sound) playSelect();
     };
     document.getElementById('bombBtn').onclick = async () => {
       const ok = await showAd('reward');
@@ -400,6 +530,7 @@
         state.history.push(JSON.stringify(state.flasks));
         target.pop();
         revealTops();
+        playBomb();
         meltOneIce();
         render();
         checkWin();
@@ -409,11 +540,13 @@
       const ok = await showAd('reward');
       if (!ok) return;
       state.flasks.push([]);
+      playSelect();
       render();
     };
     document.getElementById('skipBtn').onclick = async () => {
       const ok = await showAd('reward');
       if (!ok) return;
+      playSolved();
       state.level++;
       saveProgress();
       buildLevel(state.level);
