@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Алхимия Колб</title>
+  <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #141c33;
+      --text: #eef3ff;
+      --muted: #9fb0d6;
+      --accent: #4f8cff;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #18254a, var(--bg) 65%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 14px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(20, 28, 51, 0.92);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+    .stats { display: flex; gap: 16px; font-weight: 700; font-size: 14px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      color: var(--text);
+      background: var(--accent);
+    }
+    button.secondary { background: #263359; }
+    button.warn { background: #b45309; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .hint {
+      width: 100%;
+      max-width: 760px;
+      font-size: 14px;
+      color: var(--muted);
+      text-align: center;
+      min-height: 20px;
+    }
+    .board {
+      width: 100%;
+      max-width: 760px;
+      min-height: 240px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 20px;
+      padding: 20px 12px;
+      background: rgba(20, 28, 51, 0.45);
+      border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 18px;
+    }
+    .flask {
+      width: 66px;
+      height: 200px;
+      border: 3px solid rgba(255,255,255,0.45);
+      border-top: 0;
+      border-radius: 0 0 28px 28px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 4px;
+      background: rgba(255,255,255,0.05);
+      cursor: pointer;
+      position: relative;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .flask.selected { transform: translateY(-14px); border-color: #38bdf8; }
+    .flask.solved { border-color: var(--ok); box-shadow: 0 0 18px rgba(34,197,94,0.35); }
+    .layer {
+      flex: 1;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+      position: relative;
+    }
+    .layer.hidden-layer { background: #334155 !important; color: #e2e8f0; }
+    .layer.frozen::after {
+      content: "❄";
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(186, 230, 253, 0.35);
+      border-radius: 10px;
+      font-size: 18px;
+    }
+    .boosters {
+      width: 100%;
+      max-width: 760px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 18px;
+      padding: 22px;
+      max-width: 380px;
+      width: 100%;
+      text-align: center;
+      display: grid;
+      gap: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="stats">
+      <div>Уровень: <span id="lvl">1</span></div>
+      <div>Ходы: <span id="moves">0</span></div>
+      <div>Монеты: <span id="coins">0</span></div>
+    </div>
+    <div class="controls">
+      <button class="secondary" id="undoBtn">Отмена</button>
+      <button class="secondary" id="restartBtn">Заново</button>
+      <button class="secondary" id="soundBtn">Звук: ВКЛ</button>
+    </div>
+  </div>
+
+  <div class="hint" id="hint">Перелейте жидкости так, чтобы в каждой колбе был один цвет.</div>
+  <div class="board" id="board"></div>
+
+  <div class="boosters">
+    <button class="warn" id="bombBtn">💣 Бомба · за рекламу</button>
+    <button class="secondary" id="addFlaskBtn">+ Колба · за рекламу</button>
+    <button class="secondary" id="skipBtn">Пропустить · за рекламу</button>
+  </div>
+
+  <div class="modal-backdrop" id="winModal">
+    <div class="modal">
+      <h2 style="margin:0;">Уровень пройден!</h2>
+      <div id="winText">Награда: +50 монет</div>
+      <button id="nextBtn">Следующий уровень</button>
+    </div>
+  </div>
+
+  <script>
+    const COLORS = ['#ef4444', '#3b82f6', '#eab308', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
+    const CAPACITY = 4;
+
+    const state = {
+      level: Number(localStorage.getItem('alchemy_lvl') || 1),
+      coins: Number(localStorage.getItem('alchemy_coins') || 0),
+      moves: 0,
+      selected: null,
+      flasks: [],
+      history: [],
+      sound: true,
+      vkReady: false
+    };
+
+    let audioCtx = null;
+    function beep(freq = 520, dur = 0.08) {
+      if (!state.sound) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.06;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    async function initVK() {
+      if (window.vkBridge && typeof vkBridge.send === 'function') {
+        try {
+          await vkBridge.send('VKWebAppInit');
+          state.vkReady = true;
+        } catch (_) {
+          state.vkReady = false;
+        }
+      }
+    }
+
+    async function showAd(format = 'reward') {
+      if (state.vkReady && window.vkBridge) {
+        try {
+          const res = await vkBridge.send('VKWebAppShowNativeAds', { ad_format: format });
+          return Boolean(res && res.result);
+        } catch (_) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function saveProgress() {
+      localStorage.setItem('alchemy_lvl', String(state.level));
+      localStorage.setItem('alchemy_coins', String(state.coins));
+    }
+
+    function buildLevel(lvl) {
+      const colorCount = Math.min(COLORS.length, 3 + Math.floor((lvl - 1) / 2));
+      const emptyCount = 2;
+      const pool = [];
+      for (let i = 0; i < colorCount; i++) {
+        for (let k = 0; k < CAPACITY; k++) {
+          pool.push({
+            color: COLORS[i],
+            hidden: lvl >= 5 && k < 2 && Math.random() < 0.55,
+            frozen: false
+          });
+        }
+      }
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      const flasks = [];
+      for (let f = 0; f < colorCount; f++) {
+        const slice = pool.slice(f * CAPACITY, (f + 1) * CAPACITY);
+        if (lvl >= 10 && f % 2 === 0 && slice.length) {
+          slice[slice.length - 1].frozen = true;
+        }
+        flasks.push(slice);
+      }
+      for (let e = 0; e < emptyCount; e++) flasks.push([]);
+      state.flasks = flasks;
+      state.history = [];
+      state.selected = null;
+      state.moves = 0;
+
+      const hint = document.getElementById('hint');
+      if (lvl >= 10) hint.textContent = 'Уровни 10+: лёд ❄ снимается при сборе любой полной колбы или бомбой.';
+      else if (lvl >= 5) hint.textContent = 'Уровни 5+: скрытые слои «?» откроются, когда дойдёте до них.';
+      else hint.textContent = 'Перелейте жидкости так, чтобы в каждой колбе был один цвет.';
+      render();
+    }
+
+    function revealTops() {
+      state.flasks.forEach(f => {
+        if (f.length) f[f.length - 1].hidden = false;
+      });
+    }
+
+    function isSolvedFlask(f) {
+      if (f.length !== CAPACITY) return false;
+      const c = f[0].color;
+      return f.every(item => item.color === c && !item.hidden && !item.frozen);
+    }
+
+    function meltOneIce() {
+      for (const f of state.flasks) {
+        for (let i = f.length - 1; i >= 0; i--) {
+          if (f[i].frozen) {
+            f[i].frozen = false;
+            return;
+          }
+        }
+      }
+    }
+
+    function canPour(from, to) {
+      if (from === to) return false;
+      const src = state.flasks[from];
+      const dst = state.flasks[to];
+      if (!src.length || dst.length >= CAPACITY) return false;
+      const top = src[src.length - 1];
+      if (top.frozen || top.hidden) return false;
+      if (!dst.length) return true;
+      const dstTop = dst[dst.length - 1];
+      return !dstTop.hidden && dstTop.color === top.color;
+    }
+
+    function pour(from, to) {
+      if (!canPour(from, to)) return;
+      state.history.push(JSON.stringify(state.flasks));
+      const src = state.flasks[from];
+      const dst = state.flasks[to];
+      const movingColor = src[src.length - 1].color;
+      while (
+        src.length &&
+        dst.length < CAPACITY &&
+        !src[src.length - 1].frozen &&
+        !src[src.length - 1].hidden &&
+        src[src.length - 1].color === movingColor
+      ) {
+        dst.push(src.pop());
+      }
+      state.moves++;
+      revealTops();
+      if (isSolvedFlask(dst)) {
+        beep(780, 0.16);
+        meltOneIce();
+      } else {
+        beep(520, 0.07);
+      }
+      render();
+      checkWin();
+    }
+
+    function checkWin() {
+      const nonEmpty = state.flasks.filter(f => f.length > 0);
+      const allDone = nonEmpty.length > 0 && nonEmpty.every(isSolvedFlask);
+      if (allDone) {
+        state.coins += 50;
+        saveProgress();
+        document.getElementById('winText').textContent = `Ходов: ${state.moves}. Награда: +50 монет`;
+        document.getElementById('winModal').classList.add('open');
+      }
+    }
+
+    function render() {
+      document.getElementById('lvl').textContent = state.level;
+      document.getElementById('moves').textContent = state.moves;
+      document.getElementById('coins').textContent = state.coins;
+      document.getElementById('undoBtn').disabled = state.history.length === 0;
+
+      const board = document.getElementById('board');
+      board.innerHTML = '';
+      state.flasks.forEach((flask, idx) => {
+        const el = document.createElement('div');
+        el.className = 'flask' + (state.selected === idx ? ' selected' : '') + (isSolvedFlask(flask) ? ' solved' : '');
+        flask.forEach(layer => {
+          const l = document.createElement('div');
+          l.className = 'layer' + (layer.hidden ? ' hidden-layer' : '') + (layer.frozen ? ' frozen' : '');
+          l.style.background = layer.hidden ? '#334155' : layer.color;
+          l.textContent = layer.hidden ? '?' : '';
+          el.appendChild(l);
+        });
+        el.onclick = () => {
+          if (state.selected === null) {
+            if (flask.length) state.selected = idx;
+          } else if (state.selected === idx) {
+            state.selected = null;
+          } else {
+            pour(state.selected, idx);
+            state.selected = null;
+          }
+          render();
+        };
+        board.appendChild(el);
+      });
+    }
+
+    document.getElementById('undoBtn').onclick = () => {
+      if (!state.history.length) return;
+      state.flasks = JSON.parse(state.history.pop());
+      state.selected = null;
+      render();
+    };
+    document.getElementById('restartBtn').onclick = () => buildLevel(state.level);
+    document.getElementById('soundBtn').onclick = (e) => {
+      state.sound = !state.sound;
+      e.target.textContent = `Звук: ${state.sound ? 'ВКЛ' : 'ВЫКЛ'}`;
+    };
+    document.getElementById('bombBtn').onclick = async () => {
+      const ok = await showAd('reward');
+      if (!ok) return;
+      const target = state.flasks.find(f => f.length > 0 && !isSolvedFlask(f));
+      if (target) {
+        state.history.push(JSON.stringify(state.flasks));
+        target.pop();
+        revealTops();
+        meltOneIce();
+        render();
+        checkWin();
+      }
+    };
+    document.getElementById('addFlaskBtn').onclick = async () => {
+      const ok = await showAd('reward');
+      if (!ok) return;
+      state.flasks.push([]);
+      render();
+    };
+    document.getElementById('skipBtn').onclick = async () => {
+      const ok = await showAd('reward');
+      if (!ok) return;
+      state.level++;
+      saveProgress();
+      buildLevel(state.level);
+    };
+    document.getElementById('nextBtn').onclick = async () => {
+      document.getElementById('winModal').classList.remove('open');
+      await showAd('interstitial');
+      state.level++;
+      saveProgress();
+      buildLevel(state.level);
+    };
+
+    buildLevel(state.level);
+    initVK();
+  </script>
+</body>
+</html>
